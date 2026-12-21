@@ -1,0 +1,8 @@
+build/
+.env
+.env.*
+!.env.example
+*.pcm
+*.wav
+*.mp3
+.DS_Store
