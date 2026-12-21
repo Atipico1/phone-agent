@@ -12,7 +12,14 @@ const TOOLS = [
   { type: 'function', name: 'press_key', description: '통화 중 전화 버튼 하나를 누른다', parameters: { type: 'object', properties: { key: { type: 'string', enum: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#'] } }, required: ['key'], additionalProperties: false } },
 ];
 
-export function openSession({ instructions, first, voice = 'noeul', task, control, record, log = () => {}, onStarted = () => {}, onAudio, onClosed = () => {}, onUsage }) {
+// ARS 모드: 뒤쪽 모델도 목적을 알아야 번호를 고른다. 99 같은 이어 누르기를 한 번에 받는다.
+const ARS_TOOLS = [TOOLS[0], { type: 'function', name: 'press_key', description: '전화 버튼을 누른다. 99나 02#처럼 이어 눌러야 하면 한 번에 넘긴다', parameters: { type: 'object', properties: { key: { type: 'string', description: '0~9, *, # 로 된 1~4자' } }, required: ['key'], additionalProperties: false } }];
+const arsBackend = (goal) => `당신은 ARS에 전화한 음성 AI의 도구 실행기입니다. 목적: ${goal}
+방금 들은 안내를 보고 목적에 맞는 번호를 press_key로 누릅니다. 안내에 없는 번호는 만들지 않습니다. 잘못 들어갔으면 안내가 알려 준 이전 메뉴 번호로 돌아갑니다.
+상담원 연결 번호는 누르지 않습니다. 목적한 정보를 다 들었거나 사람이 받았거나 개인정보를 요구하면 hang_up을 부릅니다. 도구가 거절하면 같은 입력을 되풀이하지 않습니다.
+답은 한국어 한 문장입니다.`;
+
+export function openSession({ instructions, first, voice = 'noeul', task, ars, control, record, log = () => {}, onStarted = () => {}, onAudio, onClosed = () => {}, onUsage }) {
   const ws = new WebSocket('wss://api.openai.com/v1/live/sessions', {
     headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
   });
@@ -26,7 +33,7 @@ export function openSession({ instructions, first, voice = 'noeul', task, contro
       instructions: instructions ?? liveInstructions({ task }),
       speech_eagerness: 'high',
       audio: { format: { type: 'audio/pcm', rate: RATE }, output: { voice } },
-      delegation: { type: 'responses', responses: { model: 'gpt-6-luna', instructions: BACKEND, tools: TOOLS, tool_choice: 'auto', parallel_tool_calls: false, reasoning: { effort: 'low' } } },
+      delegation: { type: 'responses', responses: { model: 'gpt-6-luna', instructions: ars ? arsBackend(ars) : BACKEND, tools: ars ? ARS_TOOLS : TOOLS, tool_choice: 'auto', parallel_tool_calls: false, reasoning: { effort: 'low' } } },
     },
   }));
   ws.addEventListener('message', (m) => {

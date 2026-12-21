@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tone, FREQ } from '../src/lib/dtmf.mjs';
-import { refuseKey, onlyAck, AI_BYE, CALLER_BYE } from '../src/lib/guard.mjs';
+import { tone, FREQ, createDtmfSwitch } from '../src/lib/dtmf.mjs';
+import { refuseKey, refuseArs, onlyAck, AI_BYE, CALLER_BYE } from '../src/lib/guard.mjs';
 import { createRecord } from '../src/lib/record.mjs';
 import { rms } from '../src/lib/meter.mjs';
-import { createPacer } from '../src/lib/pacer.mjs';
+import { createPacer, apologyGate } from '../src/lib/pacer.mjs';
 import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -173,4 +173,59 @@ test('속도 조절기: 늦게 온 조각은 잠깐 모았다가 이어 낸다',
   const first = out.indexOf(true), last = out.lastIndexOf(true);
   assert.equal(out.filter(Boolean).length, 20);
   assert.ok(out.slice(first, last).filter((x) => !x).length <= 4, out.map(Number).join(''));
+});
+
+test('ARS 이어 누르기: 99·02#은 되고 상담원 번호·개인정보 안내는 막는다', () => {
+  const menu = '단기예보는 1번, 다른 지역 날씨는 99번, 상담사 연결은 0번, 다시 들으시려면 별표를 눌러 주십시오';
+  assert.equal(refuseArs('1', menu), null);
+  assert.equal(refuseArs('99', menu), null);
+  assert.equal(refuseArs('*', menu), null);
+  assert.match(refuseArs('0', menu), /상담원/);
+  assert.match(refuseArs('2', '상담원 연결은 2번'), /상담원/);
+  assert.equal(refuseArs('02#', '지역번호를 누르신 후 우물정자를 눌러 주세요'), null);
+  assert.match(refuseArs('1234', '주민등록번호를 입력해 주세요'), /개인정보/);
+  assert.match(refuseArs('12345', menu), /4자리/);
+});
+
+test('ARS에서는 안내가 계속 말해도 바로 끊는다', async () => {
+  let hung = 0;
+  const meter = { sides: { ai: { talking: false, last: 0 }, caller: { talking: true, last: Date.now() } } };
+  const c = createControl({ meter, ars: true, phone: { hangup: () => hung++, active: () => false, press: async () => {} } });
+  c.heard('통화를 끝내시려면 끊어 주세요');
+  await c.tool('hang_up');
+  await new Promise((r) => setTimeout(r, 3500));
+  assert.equal(hung, 1);
+});
+
+test('ARS: AI 혼잣말은 막고 사과는 앞부분부터 내보낸다', () => {
+  const out = [];
+  const g = apologyGate((b) => out.push(b.toString()), { now: () => 1000 });
+  g.audio(Buffer.from('a')); g.said('지역 번호를 누를게요');
+  assert.deepEqual(out, []);
+  g.audio(Buffer.from('b')); g.said('아, 죄송합니다. 끊'); g.audio(Buffer.from('c'));
+  assert.deepEqual(out, ['a', 'b', 'c']);
+});
+
+test('ARS: 안내가 계속 말해도 바로 누른다', async () => {
+  const pressed = [];
+  const meter = { sides: { ai: { talking: false, last: 0 }, caller: { talking: true, last: Date.now() } } };
+  const c = createControl({ meter, ars: true, phone: { hangup() {}, active: () => false, press: async (k) => pressed.push(k) } });
+  c.heard('서울 지역 일번, 다른 지역은 구십구번');
+  assert.equal((await c.tool('press_key', { key: '1' })).ok, true);
+  assert.deepEqual(pressed, ['1']);
+});
+
+test('버튼 방식: 같은 안내가 되풀이되면 키 입력으로 바꿔 다시 누르고, 넘어가면 그대로 둔다', async () => {
+  const sent = [];
+  let t = 0;
+  const menu = '서울 지역 일번, 과천시 광명시 이번, 다른 지역의 날씨를 원하시면 구십구번, 상담사 연결은 영번, 다시 듣기를 원하시면 별표를 눌러주십시오';
+  const b = createDtmfSwitch({ send: async (k, m) => sent.push(`${k}:${m}`), now: () => (t += 5000) });
+  b.heard(menu); await b.press('1');
+  await b.heard(menu);
+  assert.deepEqual(sent, ['1:tone', '1:key']);
+  await b.heard(menu); // 한 번만 바꿔 누른다
+  assert.equal(sent.length, 2);
+  await b.press('2');
+  await b.heard('서울 지방의 내일은 대체로 맑겠고 아침 최저기온은 영하 사도 낮 최고기온은 영상 삼도가 되겠습니다');
+  assert.deepEqual(sent.slice(2), ['2:key']);
 });

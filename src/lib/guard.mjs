@@ -9,6 +9,21 @@ const names = (key) => {
   return new RegExp(`(${digit}|${WORD[key]})\\s*(번|자|표)?(을|를)?\\s*(번|눌|입력|선택)|(${digit})\\s*번|${key === '#' ? '우물\\s*정|샵' : key === '*' ? '별표' : '(?!)'}`);
 };
 
+// 사람(상담원)에게 넘어가는 번호는 ARS 시험에서 누르지 않는다.
+const AGENT = /상담\s*(원|사|직원)|직원\s*연결/;
+
+/** ARS 모드: 99, 02# 같은 이어 누르기(4자리까지)를 허용하되 상담원 번호는 막는다. */
+export function refuseArs(keys, announcement) {
+  if (typeof keys !== 'string' || !/^[0-9*#]{1,4}$/.test(keys)) return '0~9, *, #를 한 번에 4자리까지만 누를 수 있습니다';
+  const text = announcement.trim();
+  if (!text) return '들은 안내가 없습니다. 안내를 듣고 누르세요';
+  if (SECRET.test(text)) return '개인정보·카드·비밀번호 입력은 AI가 누를 수 없습니다. 사람이 해야 합니다';
+  const toAgent = text.split(/[,.!?。]|(?<=번)(?=\s)|그리고|또는/).some((c) => AGENT.test(c) && names(keys[0]).test(c));
+  if (keys === '0' || toAgent) return '상담원 연결 번호는 누르지 않습니다';
+  if (keys.length > 1) return COMMIT.test(text) ? '결제·계약·해지 안내가 섞여 있어 이어 누를 수 없습니다' : null;
+  return refuseKey(keys, announcement);
+}
+
 /** 이 안내를 듣고 key를 눌러도 되는지. 모르면 누르지 않는다. 반환: null이면 허용, 아니면 거절 이유. */
 export function refuseKey(key, announcement) {
   if (typeof key !== 'string' || !/^[0-9*#]$/.test(key)) return '한 번에 0~9, *, # 중 하나만 누를 수 있습니다';

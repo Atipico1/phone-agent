@@ -2,7 +2,8 @@
 // 안드로이드폰으로 전화를 걸고 음성 AI와 잇는다. 번호는 한 번에 하나만 받는다.
 //
 //   node src/call.mjs call <010번호> [--errand "민수 씨" --question "용건"] [--task "상황과 용건"]
-//        [--engine openai|eleven] [--voice 이름] [--wait-hello] [--record] [--max 초] [--ring 초] [--dtmf key|tone|both]
+//        [--engine openai|eleven] [--voice 이름] [--wait-hello] [--record] [--max 초] [--ring 초] [--dtmf key|tone|both|auto]
+//   node src/call.mjs call 02131 --ars "알아올 것"                         (기상청 ARS, openai만)
 //   node src/call.mjs sim <24kHz PCM 폴더> [--clips q1,bye] [--task "…"]     (전화 없이 모의 대화)
 //
 // 통화 소리는 저장하지 않고 화면 로그에 말한 내용을 찍지 않는다. 글 기록은 --record를 줄 때만 남긴다.
@@ -11,12 +12,12 @@ import { readFileSync } from 'node:fs';
 import { Meter } from './lib/meter.mjs';
 import { createControl } from './lib/control.mjs';
 import { VOICEMAIL } from './lib/guard.mjs';
-import { tone, KEYCODE } from './lib/dtmf.mjs';
+import { tone, KEYCODE, createDtmfSwitch } from './lib/dtmf.mjs';
 import { createRecord, summarize } from './lib/record.mjs';
-import { createPacer } from './lib/pacer.mjs';
+import { createPacer, apologyGate } from './lib/pacer.mjs';
 import * as openai from './lib/engine-openai.mjs';
 import * as eleven from './lib/engine-eleven.mjs';
-import { errandLive, errandFirst } from './lib/prompt.mjs';
+import { errandLive, errandFirst, arsLive } from './lib/prompt.mjs';
 
 const RATE = 24000;
 const CHUNK = RATE / 50 * 2; // 20ms
@@ -32,6 +33,12 @@ const talk = {
   voice: option('voice'),
   ...(errand && { instructions: errandLive(errand), first: errandFirst(errand.who) }),
 };
+// --ars "목적": 24시간 ARS에서 버튼으로 알아 온다. 아래 공공 안내 번호에만 걸고, 사람이 받는 번호가 아니라 시간 제한이 없다.
+// 안내는 날짜로 말한다. 오늘·내일이 며칠인지 알려 줘야 맞는 날의 예보를 끝까지 듣는다.
+const day = (n) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(Date.now() + n * 86_400_000);
+const ARS = option('ars') && `${option('ars')} (지금은 ${day(0)}이고 내일은 ${day(1)}입니다.)`;
+const ARS_NUMBERS = ['131', '02131']; // 기상청 기상콜센터(지역번호를 붙이면 그 지역 안내)
+if (ARS) Object.assign(talk, { ars: ARS, instructions: arsLive(ARS), first: undefined });
 const recording = flag('record');
 const MAX_CALL_MS = Math.min(Number(option('max') ?? 180), 180) * 1000;
 const DEX = '/data/local/tmp/spare-phone-bridge.dex';
@@ -115,14 +122,16 @@ const callState = () => {
 };
 
 async function call(number) {
-  if (!/^010\d{8}$/.test(number ?? '')) throw new Error('번호는 010으로 시작하는 11자리 하나만');
+  if (ARS) {
+    if (!ARS_NUMBERS.includes(number) || ENGINE !== 'openai') throw new Error(`--ars는 ${ARS_NUMBERS.join('·')}에 openai 엔진으로만`);
+  } else if (!/^010\d{8}$/.test(number ?? '')) throw new Error('번호는 010으로 시작하는 11자리 하나만');
   if (errand && !errand.question) throw new Error('--errand는 --question과 함께');
   const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
-  if (hour < FROM_HOUR || hour >= TO_HOUR) throw new Error(`한국 시간 ${FROM_HOUR}~${TO_HOUR}시에만 겁니다`);
+  if (!ARS && (hour < FROM_HOUR || hour >= TO_HOUR)) throw new Error(`한국 시간 ${FROM_HOUR}~${TO_HOUR}시에만 겁니다`);
   if (callState() !== 0) throw new Error('이미 통화 중');
 
   const meter = new Meter(log);
-  const record = createRecord({ last4: number.slice(-4), engine: ENGINE, enabled: recording });
+  const record = createRecord({ last4: ARS ? number : number.slice(-4), engine: ENGINE, enabled: recording });
   let bridge, session, control, pacer, done = false, weHungUp = false;
   // 자동 끊기 표시 파일은 통화마다 따로 둔다(하나를 같이 쓰면 앞 통화의 타이머가 다음 통화를 끊는다).
   const guard = `/data/local/tmp/spare-phone-guard.${Date.now()}`;
@@ -142,7 +151,7 @@ async function call(number) {
     // 사용량 보고(session.closed)를 받고 나간다. 안 오면 9초.
     await Promise.race([session?.close(), new Promise((r) => setTimeout(r, ENGINE === 'eleven' ? 35000 : 9000))]);
     record.event(`통화 끝: ${who}`);
-    const file = await record.save(summarize).catch((e) => `저장 실패 ${e.message}`);
+    const file = await record.save((t) => summarize(t, ARS)).catch((e) => `저장 실패 ${e.message}`);
     if (file) log('기록', file);
     bridge?.kill();
     if (vol) adb('shell', `cmd media_session volume --stream 0 --set ${vol}`);
@@ -157,37 +166,48 @@ async function call(number) {
   adb('shell', `touch ${guard}; setsid nohup sh -c 'sleep ${MAX_CALL_MS / 1000 + 45}; [ -f ${guard} ] && input keyevent KEYCODE_ENDCALL' >/dev/null 2>&1 </dev/null &`);
   adb('shell', 'input keyevent KEYCODE_WAKEUP');
   adb('shell', 'cmd media_session volume --stream 0 --set 1');
-  adb('shell', `am start -a android.intent.action.CALL -d tel:${number} >/dev/null 2>&1`);
-  log('전화 걸기 요청');
+  const dial = () => { adb('shell', `am start -a android.intent.action.CALL -d tel:${number} >/dev/null 2>&1`); log('전화 걸기 요청'); };
+  if (!ARS) dial();
 
   let toneUntil = 0; // 버튼을 누르는 동안 AI 음성은 보내지 않는다
-  const dtmf = option('dtmf') ?? 'key';
-  control = createControl({
-    meter, log, playing: () => pacer?.speaking ?? false, settleMs: ENGINE === 'eleven' ? 1200 : 0,
-    onHungUp: (why) => finish(why),
-    phone: {
-      hangup: () => { weHungUp = true; hangup(); },
-      active: () => callState() !== 0,
-      async press(key) {
-        if (dtmf !== 'tone') { adb('shell', `input keyevent ${KEYCODE[key]}`); await new Promise((r) => setTimeout(r, 700)); }
-        if (dtmf !== 'key') {
+  // auto: 송신음으로 누르고, 안내가 그대로 되풀이되면 키 입력으로 바꿔 다시 누른다(lib/dtmf.mjs).
+  const wanted = option('dtmf') ?? (ARS ? 'auto' : 'key');
+  const buttons = createDtmfSwitch({
+    start: wanted === 'auto' ? 'tone' : wanted, auto: wanted === 'auto', log,
+    async send(keys, method) {
+      record.event(`버튼 ${keys} 누름(${method})`);
+      for (const key of keys) {
+        if (method !== 'tone') {
+          adb('shell', `input keyevent KEYCODE_WAKEUP; sleep 0.5; input keyevent ${KEYCODE[key]}`);
+          await new Promise((r) => setTimeout(r, 700));
+        }
+        if (method !== 'key') {
           toneUntil = Date.now() + 900;
           bridge.stdin.write(tone(key));
           await new Promise((r) => setTimeout(r, 900));
         }
-        record.event(`버튼 ${key} 누름`);
-      },
+      }
     },
   });
+  control = createControl({
+    meter, log, ars: !!ARS, playing: () => pacer?.speaking ?? false, settleMs: ENGINE === 'eleven' ? 1200 : 0,
+    onHungUp: (why) => finish(why),
+    phone: {
+      hangup: () => { weHungUp = true; hangup(); },
+      active: () => callState() !== 0,
+      press: (keys) => buttons.press(keys),
+    },
+  });
+  const gate = ARS && apologyGate((x) => { if (bridge) pacer.push(x); });
   // 벨이 울릴 때 AI 연결을 미리 열어 두어 받자마자 말할 수 있게 한다.
   const open = () => {
     session ??= engine.openSession({
       task: option('task'), record, log, ...talk,
       control: {
-        tool: (n, a) => control.tool(n, a), said: (t) => control.said(t),
-        heard: (t) => { if (VOICEMAIL.test(t)) return finish('음성사서함·안내 방송'); control.heard(t); },
+        tool: (n, a) => control.tool(n, a), said: (t) => { if (gate) gate.said(t); control.said(t); },
+        heard: (t) => { if (!ARS && VOICEMAIL.test(t)) return finish('음성사서함·안내 방송'); buttons.heard(t); control.heard(t); },
       },
-      onAudio: (x) => { if (bridge) pacer.push(x); },
+      onAudio: (x) => { if (gate) gate.audio(x); else if (bridge) pacer.push(x); },
       onInterrupt: () => pacer.clear(),
       onClosed: () => finish('AI 세션 끝'),
     });
@@ -199,6 +219,16 @@ async function call(number) {
     bridge.stdin.write(x);
   });
 
+  // ARS는 받자마자 안내가 나오므로 AI 연결을 먼저 열고 건다.
+  if (ARS) {
+    open();
+    const waited = Date.now();
+    while (!session.ready) {
+      if (Date.now() - waited > 15000) return finish('AI 연결 실패');
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    dial();
+  }
   const dialed = Date.now();
   let state = 0, last = -1;
   const ringMs = Number(option('ring') ?? 45) * 1000;
@@ -234,7 +264,7 @@ async function call(number) {
     }
   });
   // "여보세요"가 끝났는데 AI가 말이 없거나, 1초 넘게 조용하면 먼저 말을 꺼낸다.
-  const opener = setInterval(() => {
+  const opener = ARS ? null : setInterval(() => { // ARS에는 먼저 말하지 않는다.
     // ElevenLabs는 연결하는 순간 첫마디가 나가므로, 말할 때가 된 뒤에 연결한다.
     if (!readyAt || (ENGINE !== 'eleven' && !session.ready)) return;
     const them = meter.sides.caller;

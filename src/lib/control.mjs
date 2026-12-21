@@ -1,11 +1,11 @@
 // 끊기와 버튼 누르기의 순서. 전화 조작(phone)은 밖에서 받는다.
-import { refuseKey, onlyAck, AI_BYE, CALLER_BYE, CALLER_FAREWELL, KEEP } from './guard.mjs';
+import { refuseArs, refuseKey, onlyAck, AI_BYE, CALLER_BYE, CALLER_FAREWELL, KEEP } from './guard.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function createControl({ meter, phone, log = () => {}, onHungUp, now = Date.now, wait = sleep,
   quietMs = 1200, byeQuietMs = 600, byeMaxMs = 7000, fallbackMs = 3000,
-  playing = () => false, settleMs = 0, askMs = 2500, afterMs = 1000, silentMs = 4500 }) {
+  playing = () => false, settleMs = 0, askMs = 2500, afterMs = 1000, silentMs = 4500, ars = false }) {
   let heard = '';        // 마지막으로 누른 뒤 상대(ARS)가 한 말
   let said = '';         // AI가 최근에 한 말
   let presses = 0;
@@ -62,7 +62,7 @@ export function createControl({ meter, phone, log = () => {}, onHungUp, now = Da
       const ai = meter.sides.ai;
       while (!ai.talking && from - ai.last > 2000 && now() - from < 1500) await wait(100);
       await quiet('ai', byeQuietMs, byeMaxMs); // 인사말 소리가 다 나간 뒤
-      const bye = await waitForThem();
+      const bye = ars || await waitForThem(); // ARS는 대답을 기다리지 않는다(안내가 계속 말한다).
       if (!ending || round !== rounds) return;
       if (!bye) { ending = false; log('상대가 말을 이어 가서 끊지 않음'); return; }
       for (let i = 1; i <= 3; i++) {
@@ -81,9 +81,10 @@ export function createControl({ meter, phone, log = () => {}, onHungUp, now = Da
     if (pressing) return { ok: false, note: '이미 누르는 중입니다. 한 번에 하나만' };
     pressing = true;
     try {
-      if (!await quiet('caller', quietMs, 8000)) return { ok: false, note: '안내가 끝나지 않았습니다' };
-      const no = presses >= 8 ? '이 통화에서 누를 수 있는 횟수를 넘었습니다' : refuseKey(key, heard);
-      if (no) { log('버튼 거절:', String(key).length === 1 ? key : '?', no); return { ok: false, note: no }; }
+      // ARS는 안내 중에도 버튼을 받고, 메뉴를 쉬지 않고 되풀이하기도 한다. 조용해지길 기다리지 않는다.
+      if (!ars && !await quiet('caller', quietMs, 8000)) return { ok: false, note: '안내가 끝나지 않았습니다' };
+      const no = presses >= (ars ? 12 : 8) ? '이 통화에서 누를 수 있는 횟수를 넘었습니다' : (ars ? refuseArs : refuseKey)(key, heard);
+      if (no) { log('버튼 거절:', /^[0-9*#]{1,4}$/.test(key) ? key : '?', no); return { ok: false, note: no }; }
       presses++;
       heard = ''; // 다음 버튼은 새 안내를 들은 뒤에만
       await phone.press(key);
@@ -107,6 +108,7 @@ export function createControl({ meter, phone, log = () => {}, onHungUp, now = Da
       heard = (heard + delta).slice(-600);
       heardAt = now();
       since += delta; // gpt-live는 낱말 중간에서 끊긴 조각으로 온다. 띄어 붙이지 않는다.
+      if (ars) return; // 안내의 "끊으시려면" 같은 말로 끊지 않는다.
       const tail = heard.slice(-40);
       if (KEEP.test(tail)) { clearTimeout(fallback); fallback = null; ending = false; }
       else if (CALLER_BYE.test(tail)) arm('상대가 끊어 달라고 함', fallbackMs);

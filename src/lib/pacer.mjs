@@ -46,3 +46,23 @@ export function createPacer(write, { rate = 24000, leadMs = 60, bufferMs = 120 }
     stop() { clearInterval(timer); },
   };
 }
+
+/** ARS에는 AI 말을 내보내지 않는다(음성 인식 ARS가 혼잣말을 알아듣는다). 사람이 받아 사과할 때만,
+ * 글에 "죄송"이 보이면 모아 둔 최근 소리부터 내보낸다. */
+export function apologyGate(push, { keepBytes = 24000 * 2 * 3, openMs = 6000, now = Date.now } = {}) {
+  let held = [], size = 0, text = '', until = 0;
+  return {
+    audio(b) {
+      if (now() < until) return push(b);
+      held.push(b); size += b.length;
+      while (size > keepBytes) size -= held.shift().length;
+    },
+    said(delta) {
+      text = (text + delta).slice(-20);
+      if (!/죄송합니다\W*끊/.test(text)) return;
+      text = ''; until = now() + openMs;
+      for (const b of held.splice(0)) push(b);
+      size = 0;
+    },
+  };
+}
