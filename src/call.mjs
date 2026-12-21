@@ -35,7 +35,6 @@ const talk = {
 const recording = flag('record');
 const MAX_CALL_MS = Math.min(Number(option('max') ?? 180), 180) * 1000;
 const DEX = '/data/local/tmp/spare-phone-bridge.dex';
-const GUARD = '/data/local/tmp/spare-phone-guard';
 
 let t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s]`, ...a);
@@ -125,6 +124,8 @@ async function call(number) {
   const meter = new Meter(log);
   const record = createRecord({ last4: number.slice(-4), engine: ENGINE, enabled: recording });
   let bridge, session, control, pacer, done = false, weHungUp = false;
+  // 자동 끊기 표시 파일은 통화마다 따로 둔다(하나를 같이 쓰면 앞 통화의 타이머가 다음 통화를 끊는다).
+  const guard = `/data/local/tmp/spare-phone-guard.${Date.now()}`;
   const hangup = () => adb('shell', 'input keyevent KEYCODE_ENDCALL');
   const vol = /volume is (\d+)/.exec(adb('shell', 'cmd media_session volume --stream 0 --get'))?.[1];
   const finish = async (why) => {
@@ -135,7 +136,7 @@ async function call(number) {
     pacer?.stop();
     control?.stop();
     for (let i = 0; i < 3 && callState() !== 0; i++) { hangup(); await new Promise((r) => setTimeout(r, 800)); }
-    adb('shell', `rm -f ${GUARD}`); // 다음 통화를 끊지 않게
+    adb('shell', `rm -f ${guard}`); // 남은 타이머가 아무것도 안 하게
     meter.report();
     bridge?.stdin.end();
     // 사용량 보고(session.closed)를 받고 나간다. 안 오면 9초.
@@ -153,7 +154,7 @@ async function call(number) {
   process.on('uncaughtException', (e) => { log('오류', e.message.replaceAll(number, '***')); finish('오류'); });
 
   // 컴퓨터가 죽어도 폰이 스스로 끊는다.
-  adb('shell', `touch ${GUARD}; setsid nohup sh -c 'sleep ${MAX_CALL_MS / 1000 + 45}; [ -f ${GUARD} ] && input keyevent KEYCODE_ENDCALL' >/dev/null 2>&1 </dev/null &`);
+  adb('shell', `touch ${guard}; setsid nohup sh -c 'sleep ${MAX_CALL_MS / 1000 + 45}; [ -f ${guard} ] && input keyevent KEYCODE_ENDCALL' >/dev/null 2>&1 </dev/null &`);
   adb('shell', 'input keyevent KEYCODE_WAKEUP');
   adb('shell', 'cmd media_session volume --stream 0 --set 1');
   adb('shell', `am start -a android.intent.action.CALL -d tel:${number} >/dev/null 2>&1`);
