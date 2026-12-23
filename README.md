@@ -18,7 +18,7 @@ Claude Code, Codex 같은 코딩 에이전트에게 이렇게 말합니다.
 
 에이전트가 저장소를 `~/.local/share/phone-agent`에 받아 세팅합니다. 폰에서 누를 것과 키 입력은 직접 해야 하고, 실제 전화는 확인을 받은 뒤에만 겁니다. 플러그인으로 설치하려면 `npx plugins add Atipico1/phone-agent`를 씁니다.
 
-설치 명령 없이 하려면 아래 한 문장을 에이전트에 붙여 넣어도 됩니다. 설치부터 첫 통화 준비까지 설치부터 첫 통화 준비까지 안내를 따라 진행합니다.
+설치 명령 없이 하려면 아래 한 문장을 에이전트에 붙여 넣어도 됩니다. 설치부터 첫 통화 준비까지 안내를 따라 진행합니다.
 
 ```text
 https://raw.githubusercontent.com/Atipico1/phone-agent/main/docs/agent-setup.md 를 읽고 그대로 따라 해서 내 안드로이드폰에 AI 전화 에이전트를 세팅해 줘.
