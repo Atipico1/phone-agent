@@ -71,6 +71,6 @@ export function report(checks, print = console.log) {
   const failed = checks.filter((c) => !c.ok).length;
   print(failed
     ? `남은 항목 ${failed}개. 위에서부터 처리한 뒤 다시 실행하세요.`
-    : '점검 통과. 키가 유효한지와 통화가 되는지는 확인하지 않았습니다(문서 3·6번).');
+    : '점검 통과.');
   return failed ? 1 : 0;
 }

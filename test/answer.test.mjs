@@ -9,7 +9,8 @@ const OK = '01000000000', OTHER = '01000000001';
 const state = ({ ring = 0, fg = 0, bg = 0, number = '' } = {}) =>
   `  Phone Id=0\n    mCallState=${ring ? 1 : 0}\n    mRingingCallState=${ring}\n    mForegroundCallState=${fg}\n    mBackgroundCallState=${bg}\n    mCallIncomingNumber=${number}\n`;
 
-async function run(states, allowed = OK) {
+async function run(states, ...rest) {
+  const allowed = rest.length ? rest[0] : OK; // run(s, undefined)는 ANSWER_NUMBER 없음
   let i = 0, pressed = 0;
   const logs = [];
   const answered = await waitAndAnswer({
@@ -18,6 +19,14 @@ async function run(states, allowed = OK) {
   });
   return { answered, pressed, logs };
 }
+
+test('받기: ANSWER_NUMBER가 없으면 아무 번호나, 번호가 없어도 받는다', async () => {
+  for (const number of [OK, OTHER, '+12025550100', '']) {
+    const r = await run([state(), state({ ring: 5, number })], undefined);
+    assert.deepEqual([r.answered, r.pressed], [true, 1], number);
+    assert.ok(!/\d{4}/.test(r.logs.join()), r.logs.join());
+  }
+});
 
 test('받기: 번호가 일치하면 받는다(+82 표기 포함)', async () => {
   for (const number of [OK, '+821000000000', '010-0000-0000']) {
@@ -35,8 +44,8 @@ test('받기: 다른 번호·번호 없음은 그대로 두고 번호를 로그�
   }
 });
 
-test('받기: 허용 번호가 비었거나 틀리면 폰을 읽지도 않고 멈춘다', async () => {
-  for (const allowed of ['', undefined, '0100000']) {
+test('받기: 허용 번호를 비우거나 틀리게 주면 폰을 읽지도 않고 멈춘다', async () => {
+  for (const allowed of ['', '0100000', 'all']) {
     await assert.rejects(waitAndAnswer({ allowed, read: () => assert.fail('읽음'), press: () => assert.fail('누름') }), /ANSWER_NUMBER/);
   }
   assert.equal(decide(parseState(state({ ring: 5, number: '' })), ''), 'unknown');
@@ -49,9 +58,10 @@ test('받기: 벨이 울리다 끊기면 계속 기다린다', async () => {
   assert.ok(r.logs.includes('벨 끝남, 계속 기다림'));
 });
 
-test('받기: 통화 중에 온 다른 전화는 허용 번호여도 건드리지 않는다', async () => {
+test('받기: 통화 중에 온 다른 전화는 건드리지 않는다', async () => {
   for (const s of [state({ ring: 6, fg: 1, number: OK }), state({ ring: 5, fg: 1, number: OK }), state({ ring: 5, bg: 1, number: OK })]) {
     assert.equal((await run([s])).pressed, 0, s);
+    assert.equal((await run([s], undefined)).pressed, 0, s);
   }
   // 앞 통화가 끊긴 흔적(7)은 통화 중이 아니다.
   assert.equal(decide(parseState(state({ ring: 5, fg: 7, number: OK })), OK), 'answer');

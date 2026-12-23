@@ -1,4 +1,4 @@
-// 전화 받기: 벨 울림과 발신 번호를 읽고, 허용한 번호 하나만 받는다. 번호는 화면과 기록에 남기지 않는다.
+// 전화 받기: 벨 울림과 발신 번호를 읽고 받는다. 허용 번호를 주면 그 번호만 받는다. 번호는 화면과 기록에 남기지 않는다.
 // 폰 조작(read, press)은 밖에서 받는다.
 
 /** 폰에서 상태 줄만 뽑는 명령. 번호가 든 다른 로그는 가져오지 않는다. */
@@ -29,25 +29,31 @@ export function parseState(out) {
   return { ringing, busy };
 }
 
-/** 'answer'만 받는다. 'idle' | 'busy'(이미 통화 중) | 'unknown'(번호 없음) | 'other'(다른 번호)는 폰을 그대로 둔다. */
+/** 'answer'만 받는다. allowed가 undefined면 모든 번호(번호 없음 포함). 그 밖의 결과는 폰을 그대로 둔다. */
 export function decide({ ringing, busy }, allowed) {
   if (!ringing) return 'idle';
   if (busy) return 'busy';
+  if (allowed === undefined) return 'answer';
   const from = normalize(ringing.number), want = normalize(allowed);
   if (!from) return 'unknown';
   return want && from === want ? 'answer' : 'other';
 }
 
+/** 번호를 주지 않은 것(undefined)만 전체 허용이다. 빈 값이나 틀린 값은 멈춘다. */
+export function checkAllowed(allowed) {
+  if (allowed !== undefined && !/^010\d{8}$/.test(normalize(allowed))) throw new Error('ANSWER_NUMBER가 010 11자리가 아닙니다(모든 번호를 받으려면 변수를 지웁니다)');
+}
+
 const WHY = { busy: '이미 통화 중이라 그대로 둠', unknown: '발신 번호를 못 읽어 그대로 둠', other: '허용한 번호가 아니라 그대로 둠' };
 
-/** 허용한 번호의 벨이 울릴 때까지 기다렸다가 받는다. 벨이 끊기면 계속 기다린다. */
+/** 받을 벨이 울릴 때까지 기다렸다가 받는다. 벨이 끊기면 계속 기다린다. */
 export async function waitAndAnswer({ allowed, read, press, log = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), stopped = () => false, pollMs = 500 }) {
-  if (!/^010\d{8}$/.test(normalize(allowed))) throw new Error('허용 번호(ANSWER_NUMBER)가 비었거나 010 11자리가 아닙니다');
+  checkAllowed(allowed);
   let last = 'idle';
   while (!stopped()) {
     const what = decide(parseState(await read()), allowed);
     if (what === 'answer') {
-      log('허용한 번호의 벨');
+      log('전화 옴');
       await press();
       return true;
     }

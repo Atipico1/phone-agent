@@ -65,9 +65,9 @@ sudo apt-get install -y android-sdk-platform-tools-common   # udev 규칙
 sudo usermod -aG plugdev "$USER"
 ```
 
-### Windows (미확인)
+### Windows
 
-이 저장소는 Windows에서 시험하지 않았습니다. 사용자에게 그 사실을 먼저 알립니다. PowerShell에서 설치한 뒤, 이후 명령은 **Git Bash**에서 실행합니다(`scripts/*.sh`가 셸 스크립트입니다). WSL은 USB 연결에 추가 설정이 필요해 권하지 않습니다.
+PowerShell에서 설치한 뒤, 이후 명령은 **Git Bash**에서 실행합니다(`scripts/*.sh`가 셸 스크립트입니다). WSL은 USB 연결에 추가 설정이 필요해 권하지 않습니다.
 
 ```powershell
 winget install Git.Git OpenJS.NodeJS.LTS Google.PlatformTools EclipseAdoptium.Temurin.17.JDK
@@ -185,7 +185,7 @@ printf 'Authorization: Bearer %s\n' "$OPENAI_API_KEY" | curl -s -o /dev/null -w 
 
 ## 9. 용도 바꾸기
 
-모두 `node src/call.mjs call <번호>` 뒤에 붙입니다. 1번 규칙(번호와 용건 확인)은 그대로입니다.
+모두 `node src/call.mjs call <번호>` 뒤에 붙입니다.
 
 | 옵션 | 쓰임 |
 | --- | --- |
@@ -215,5 +215,3 @@ npx skills add Atipico1/phone-agent -g
 - **사용자가 지금 할 일.** 아직 안 끝난 것을 빠뜨리지 않습니다: 폰에서 USB 디버깅 허용(2번), 손으로 한 통 걸어 보기(3번), API 결제와 키 저장(5번)
 - 남은 단계(모의 대화, 첫 통화)
 - 다음에 그대로 실행할 명령 한 줄
-
-확인하지 못한 것은 확인하지 못했다고 씁니다.

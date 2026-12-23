@@ -4,8 +4,8 @@
 //   node src/call.mjs call <010번호> [--errand "민수 씨" --question "용건"] [--task "상황과 용건"]
 //        [--engine openai|eleven] [--voice 이름] [--wait-hello] [--record] [--max 초] [--ring 초] [--dtmf key|tone|both|auto]
 //   node src/call.mjs call 02131 --ars "알아올 것"                         (기상청 ARS, openai만)
-//   ANSWER_NUMBER=<010번호> node src/call.mjs answer [--owner 이름] [--task "받을 때의 지시"] [--record]
-//        (그 번호의 전화 한 통만 받고 끝난다. openai만)
+//   [ANSWER_NUMBER=<010번호>] node src/call.mjs answer [--owner 이름] [--task "받을 때의 지시"] [--record]
+//        (전화 한 통만 받고 끝난다. ANSWER_NUMBER를 주면 그 번호만. openai만)
 //   node src/call.mjs doctor                                              (세팅 점검. 전화를 걸지 않는다)
 //   node src/call.mjs sim <24kHz PCM 폴더> [--clips q1,bye] [--task "…"] [--answer]  (전화 없이 모의 대화)
 //
@@ -21,7 +21,7 @@ import { createPacer, apologyGate } from './lib/pacer.mjs';
 import * as openai from './lib/engine-openai.mjs';
 import * as eleven from './lib/engine-eleven.mjs';
 import { errandLive, errandFirst, arsLive, answerLive, answerFirst } from './lib/prompt.mjs';
-import { waitAndAnswer, normalize, STATE_CMD, ANSWER_CMD, HANGUP_CMD } from './lib/answer.mjs';
+import { waitAndAnswer, checkAllowed, STATE_CMD, ANSWER_CMD, HANGUP_CMD } from './lib/answer.mjs';
 import { createEndGate } from './lib/endgate.mjs';
 import { diagnose, report } from './lib/doctor.mjs';
 
@@ -45,7 +45,7 @@ const day = (n) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', mo
 const ARS = option('ars') && `${option('ars')} (지금은 ${day(0)}이고 내일은 ${day(1)}입니다.)`;
 const ARS_NUMBERS = ['131', '02131']; // 기상청 기상콜센터(지역번호를 붙이면 그 지역 안내)
 if (ARS) Object.assign(talk, { ars: ARS, instructions: arsLive(ARS), first: undefined });
-// 받기: 허용 번호는 환경변수로만 받는다(옵션·코드·로그에 남기지 않는다).
+// 받기: 허용 번호(선택)는 환경변수로만 받는다(옵션·코드·로그에 남기지 않는다).
 const ANSWERING = mode === 'answer' || flag('answer');
 if (ANSWERING) Object.assign(talk, { instructions: answerLive(option('owner'), option('task')), first: answerFirst(option('owner')) });
 const recording = flag('record');
@@ -142,7 +142,7 @@ const callState = () => {
 async function call(number) {
   if (ANSWERING) {
     if (ENGINE !== 'openai' || ARS || errand) throw new Error('answer는 openai 엔진으로만, --ars·--errand 없이');
-    if (!/^010\d{8}$/.test(normalize(number))) throw new Error('허용 번호(ANSWER_NUMBER)가 비었거나 010 11자리가 아닙니다');
+    checkAllowed(number);
   } else if (ARS) {
     if (!ARS_NUMBERS.includes(number) || ENGINE !== 'openai') throw new Error(`--ars는 ${ARS_NUMBERS.join('·')}에 openai 엔진으로만`);
   } else if (!/^010\d{8}$/.test(number ?? '')) throw new Error('번호는 010으로 시작하는 11자리 하나만');
@@ -152,11 +152,11 @@ async function call(number) {
   if (callState() !== 0) throw new Error('이미 통화 중');
   if (ANSWERING) {
     if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY가 없습니다');
-    log('전화를 기다립니다. 끄면(Ctrl-C) 받지 않습니다');
+    log(`전화를 기다립니다(${number === undefined ? '모든 번호' : 'ANSWER_NUMBER 번호만'}). 끄면(Ctrl-C) 받지 않습니다`);
   }
 
   const meter = new Meter(log);
-  const record = createRecord({ last4: ARS ? number : number.slice(-4), engine: ENGINE, enabled: recording, incoming: ANSWERING });
+  const record = createRecord({ last4: ARS ? number : number?.slice(-4), engine: ENGINE, enabled: recording, incoming: ANSWERING });
   let bridge, session, control, pacer, endGate, done = false, weHungUp = false;
   // 자동 끊기 표시 파일은 통화마다 따로 둔다(하나를 같이 쓰면 앞 통화의 타이머가 다음 통화를 끊는다).
   const guard = `/data/local/tmp/phone-agent-guard.${Date.now()}`;
@@ -191,7 +191,7 @@ async function call(number) {
   process.on('SIGINT', () => finish('중단'));
   process.on('SIGTERM', () => finish('중단'));
   process.on('SIGHUP', () => finish('중단'));
-  process.on('uncaughtException', (e) => { log('오류', e.message.replaceAll(number, '***')); finish('오류'); });
+  process.on('uncaughtException', (e) => { log('오류', number ? e.message.replaceAll(number, '***') : e.message); finish('오류'); });
 
   // 컴퓨터가 죽어도 폰이 스스로 끊는다.
   const arm = () => {
@@ -330,7 +330,7 @@ else if (mode === 'doctor') process.exitCode = report(diagnose());
 else if (mode === 'sim' && arg) sim(arg).catch((e) => { log('오류', e.message); process.exit(1); });
 else if (mode === 'call' && !ANSWERING) call(arg).catch((e) => { log('오류', e.message.replaceAll(arg || '-', '***')); process.exit(1); });
 else if (mode === 'answer') {
-  const allowed = process.env.ANSWER_NUMBER ?? '';
+  const allowed = process.env.ANSWER_NUMBER;
   call(allowed).catch((e) => { log('오류', allowed ? e.message.replaceAll(allowed, '***') : e.message); process.exit(1); });
 }
 else { console.error('usage: call.mjs doctor | call <번호> | answer | sim <pcm 폴더> [--clips a,b] [--answer]'); process.exit(2); }
