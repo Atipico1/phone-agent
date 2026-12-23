@@ -18,6 +18,7 @@ import { createPacer, apologyGate } from './lib/pacer.mjs';
 import * as openai from './lib/engine-openai.mjs';
 import * as eleven from './lib/engine-eleven.mjs';
 import { errandLive, errandFirst, arsLive } from './lib/prompt.mjs';
+import { createEndGate } from './lib/endgate.mjs';
 
 const RATE = 24000;
 const CHUNK = RATE / 50 * 2; // 20ms
@@ -48,6 +49,13 @@ const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padS
 const target = process.env.PHONE_SERIAL ? ['-s', process.env.PHONE_SERIAL] : [];
 const adb = (...a) => execFileSync('adb', [...target, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
+// 엔진이 control에 보내는 말과 도구 호출을 끝인사 판단(endgate)에도 알린다.
+const gated = (control, gate) => ({
+  tool: (n, a) => { if (n === 'hang_up') gate?.bye(); return control.tool(n, a); },
+  said: (t) => { gate?.said(t); control.said(t); },
+  heard: (t) => { gate?.heard(t); control.heard(t); },
+});
+
 // ---- 전화 없이: 음성 파일을 차례로 들려준다. AI가 말을 마치면 다음 것.
 async function sim(dir) {
   const meter = new Meter(log);
@@ -57,7 +65,8 @@ async function sim(dir) {
   let queue = null, pos = 0, step = 0, aiSince = 0, quietSince = 0, ended = 0, over = false, timer;
   const pressed = [];
   let session;
-  const pacer = createPacer((b) => meter.ai(b));
+  const endGate = createEndGate({ log, playing: () => pacer.speaking, hang: () => { log('끊음(가짜)'); done(); } });
+  const pacer = createPacer((b) => meter.ai(endGate.out(b)));
   const control = createControl({
     meter, log, playing: () => pacer.speaking, settleMs: ENGINE === 'eleven' ? 1200 : 0,
     onHungUp: () => done(),
@@ -67,6 +76,7 @@ async function sim(dir) {
     if (over) return;
     over = true;
     clearInterval(timer);
+    endGate.stop();
     pacer.stop();
     control.stop();
     meter.report();
@@ -77,7 +87,7 @@ async function sim(dir) {
     process.exit(0);
   }
   session = engine.openSession({
-    control, record, log, ...talk, task: option('task'),
+    control: gated(control, endGate), record, log, ...talk, task: option('task'),
     onAudio: (b) => pacer.push(b),
     onInterrupt: () => pacer.clear(),
     onClosed: () => done(),
@@ -132,7 +142,7 @@ async function call(number) {
 
   const meter = new Meter(log);
   const record = createRecord({ last4: ARS ? number : number.slice(-4), engine: ENGINE, enabled: recording });
-  let bridge, session, control, pacer, done = false, weHungUp = false;
+  let bridge, session, control, pacer, endGate, done = false, weHungUp = false;
   // 자동 끊기 표시 파일은 통화마다 따로 둔다(하나를 같이 쓰면 앞 통화의 타이머가 다음 통화를 끊는다).
   const guard = `/data/local/tmp/spare-phone-guard.${Date.now()}`;
   const hangup = () => adb('shell', 'input keyevent KEYCODE_ENDCALL');
@@ -144,6 +154,7 @@ async function call(number) {
     log('종료:', who);
     pacer?.stop();
     control?.stop();
+    endGate?.stop();
     for (let i = 0; i < 3 && callState() !== 0; i++) { hangup(); await new Promise((r) => setTimeout(r, 800)); }
     adb('shell', `rm -f ${guard}`); // 남은 타이머가 아무것도 안 하게
     meter.report();
@@ -198,14 +209,15 @@ async function call(number) {
       press: (keys) => buttons.press(keys),
     },
   });
+  if (!ARS) endGate = createEndGate({ log, playing: () => pacer?.speaking ?? false, hang: () => { weHungUp = true; hangup(); finish('AI가 끊음'); } });
   const gate = ARS && apologyGate((x) => { if (bridge) pacer.push(x); });
   // 벨이 울릴 때 AI 연결을 미리 열어 두어 받자마자 말할 수 있게 한다.
   const open = () => {
     session ??= engine.openSession({
       task: option('task'), record, log, ...talk,
       control: {
-        tool: (n, a) => control.tool(n, a), said: (t) => { if (gate) gate.said(t); control.said(t); },
-        heard: (t) => { if (!ARS && VOICEMAIL.test(t)) return finish('음성사서함·안내 방송'); buttons.heard(t); control.heard(t); },
+        tool: (n, a) => gated(control, endGate).tool(n, a), said: (t) => { if (gate) gate.said(t); gated(control, endGate).said(t); },
+        heard: (t) => { if (!ARS && VOICEMAIL.test(t)) return finish('음성사서함·안내 방송'); buttons.heard(t); gated(control, endGate).heard(t); },
       },
       onAudio: (x) => { if (gate) gate.audio(x); else if (bridge) pacer.push(x); },
       onInterrupt: () => pacer.clear(),
@@ -215,6 +227,7 @@ async function call(number) {
   // AI 소리를 실제 속도로 폰에 흘린다. 끼어들면 남은 것을 버린다.
   pacer = createPacer((x) => {
     if (!bridge || control.pressing || Date.now() < toneUntil) return;
+    if (endGate) x = endGate.out(x);
     meter.ai(x);
     bridge.stdin.write(x);
   });
