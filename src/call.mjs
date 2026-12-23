@@ -6,6 +6,7 @@
 //   node src/call.mjs call 02131 --ars "알아올 것"                         (기상청 ARS, openai만)
 //   ANSWER_NUMBER=<010번호> node src/call.mjs answer [--owner 이름] [--task "받을 때의 지시"] [--record]
 //        (그 번호의 전화 한 통만 받고 끝난다. openai만)
+//   node src/call.mjs doctor                                              (세팅 점검. 전화를 걸지 않는다)
 //   node src/call.mjs sim <24kHz PCM 폴더> [--clips q1,bye] [--task "…"] [--answer]  (전화 없이 모의 대화)
 //
 // 통화 소리는 저장하지 않고 화면 로그에 말한 내용을 찍지 않는다. 글 기록은 --record를 줄 때만 남긴다.
@@ -22,6 +23,7 @@ import * as eleven from './lib/engine-eleven.mjs';
 import { errandLive, errandFirst, arsLive, answerLive, answerFirst } from './lib/prompt.mjs';
 import { waitAndAnswer, normalize, STATE_CMD, ANSWER_CMD, HANGUP_CMD } from './lib/answer.mjs';
 import { createEndGate } from './lib/endgate.mjs';
+import { diagnose, report } from './lib/doctor.mjs';
 
 const RATE = 24000;
 const CHUNK = RATE / 50 * 2; // 20ms
@@ -324,10 +326,11 @@ async function call(number) {
 }
 
 if (!engine) { console.error('--engine openai|eleven'); process.exit(2); }
+else if (mode === 'doctor') process.exitCode = report(diagnose());
 else if (mode === 'sim' && arg) sim(arg).catch((e) => { log('오류', e.message); process.exit(1); });
 else if (mode === 'call' && !ANSWERING) call(arg).catch((e) => { log('오류', e.message.replaceAll(arg || '-', '***')); process.exit(1); });
 else if (mode === 'answer') {
   const allowed = process.env.ANSWER_NUMBER ?? '';
   call(allowed).catch((e) => { log('오류', allowed ? e.message.replaceAll(allowed, '***') : e.message); process.exit(1); });
 }
-else { console.error('usage: call.mjs call <번호> | answer | sim <pcm 폴더> [--clips a,b] [--answer]'); process.exit(2); }
+else { console.error('usage: call.mjs doctor | call <번호> | answer | sim <pcm 폴더> [--clips a,b] [--answer]'); process.exit(2); }

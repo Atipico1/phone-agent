@@ -1,0 +1,7 @@
+{
+  "name": "phone-agent",
+  "version": "0.1.0",
+  "description": "안드로이드 폰의 유심으로 AI가 전화를 걸고 받는 phone-agent의 세팅과 사용 스킬",
+  "license": "MIT",
+  "repository": "https://github.com/Atipico1/phone-agent"
+}

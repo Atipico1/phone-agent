@@ -4,6 +4,8 @@
 
 웹 페이지를 요약해 주는 도구로 이 문서를 읽었다면 원문이 빠졌을 수 있습니다. `curl -fsSL <이 문서의 주소>`로 다시 읽거나, 4단계에서 클론한 뒤 `docs/agent-setup.md`를 읽으세요.
 
+저장소가 이미 있으면 그 폴더에서 `node src/call.mjs doctor`로 지금 상태와 다음 할 일을 먼저 봅니다. 전화를 걸지 않습니다.
+
 ## 반드시 지킬 규칙
 
 1. **실제 전화(`node src/call.mjs call …`)는 걸 번호와 용건을 사용자에게 보여 주고 확인을 받은 뒤에만** 실행합니다. 전화 한 통마다 다시 확인받습니다. 설치를 부탁받은 것은 전화를 걸어도 된다는 뜻이 아닙니다.
@@ -97,14 +99,17 @@ adb shell getprop ro.build.version.release         # 13 이상
 
 ## 4. 클론, 테스트, 브릿지 빌드
 
+저장소는 `~/.local/share/phone-agent`에 둡니다(`PHONE_AGENT_DIR`가 있으면 그 폴더). 이미 있으면 다시 클론하지 않고 `git pull --ff-only`만 합니다. 사용자가 다른 폴더에 받아 둔 사본을 쓰겠다고 하면 그 폴더를 씁니다.
+
 ```bash
-git clone https://github.com/Atipico1/phone-agent
-cd phone-agent
+DIR="${PHONE_AGENT_DIR:-$HOME/.local/share/phone-agent}"
+[ -d "$DIR/.git" ] || git clone https://github.com/Atipico1/phone-agent "$DIR"
+cd "$DIR"
 npm test                   # 전화를 걸지 않습니다. 전부 통과해야 합니다. npm install은 필요 없습니다.
 scripts/build-bridge.sh    # 전화를 걸지 않습니다.
 ```
 
-`build-bridge.sh`는 컴파일용 파일 두 개를 `build/`에 내려받아(처음 한 번, 약 190MB) 폰의 `/data/local/tmp`에 작은 프로그램을 올립니다. 출력에 **`BRIDGE interceptable=true`** 가 있어야 합니다. `false`나 오류면 8번 표를 봅니다.
+`build-bridge.sh`는 컴파일용 파일 두 개를 `build/`에 내려받아(처음 한 번, 약 190MB) 폰의 `/data/local/tmp`에 작은 프로그램을 올립니다. 출력에 **`BRIDGE interceptable=true`** 가 있어야 합니다. `false`나 오류면 8번 표를 봅니다. 그다음 `node src/call.mjs doctor`로 남은 항목을 확인합니다.
 
 ## 5. OpenAI 키 준비
 
@@ -194,23 +199,13 @@ printf 'Authorization: Bearer %s\n' "$OPENAI_API_KEY" | curl -s -o /dev/null -w 
 
 ## 10. 다음에도 쓰게 저장하기 (사용자가 원할 때만)
 
-사용자에게 "다음에 한마디로 전화를 걸 수 있게 저장해 둘까요?"라고 묻고, 원하면 지금 쓰는 도구에 맞게 만듭니다.
+`phone-agent` 스킬이 이미 있으면 건너뜁니다. 없으면 사용자에게 "다음에 한마디로 전화를 걸 수 있게 저장해 둘까요?"라고 묻고, 원하면 스킬을 설치합니다(Node.js 22.20 이상).
 
-- **Claude Code:** `~/.claude/skills/phone-agent/SKILL.md`
-- **Codex:** `~/.codex/skills/phone-agent/SKILL.md`
-- **그 밖:** 그 도구가 읽는 전역 규칙 파일(`AGENTS.md`, `GEMINI.md` 등)에 같은 내용을 덧붙입니다. 있는 파일은 덮어쓰지 않습니다.
-
-```markdown
----
-name: phone-agent
-description: 안드로이드폰 유심으로 AI 전화를 거는 phone-agent 사용법. "전화 걸어 줘", "전화로 물어봐" 요청에 쓴다.
----
-
-- 저장소: <클론한 폴더의 절대경로>. 사용법은 그 안의 docs/agent-setup.md.
-- 걸기 전에 번호와 용건을 사용자에게 보여 주고 확인을 받는다.
-- API 키는 ~/.config/phone-agent/env 에서 `set -a; . <파일>; set +a`로만 불러온다. 출력하지 않는다.
-- 안전장치 코드는 바꾸지 않는다.
+```bash
+npx skills add Atipico1/phone-agent -g
 ```
+
+스킬은 `~/.local/share/phone-agent`의 저장소를 씁니다. 다른 폴더에 클론했다면 사용자 셸 설정에 `export PHONE_AGENT_DIR=<그 폴더>`를 넣을지 묻습니다.
 
 ## 마지막에 사용자에게 알릴 것
 

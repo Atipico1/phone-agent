@@ -2,9 +2,23 @@
 
 안 쓰는 안드로이드 폰에 유심을 꽂고 Mac에 USB(`adb`)로 연결해, 루팅과 앱 설치 없이 AI가 대신 전화를 걸고 대화하며 ARS 버튼까지 누르는 전화 에이전트입니다. 상세 가이드는 [블로그 글](https://seongil.me/posts/android-phone-ai-call/)에 정리되어 있습니다.
 
-## 에이전트에게 맡기기
+## 설치하고 에이전트에게 맡기기
 
-아래 한 문장을 Claude Code, Codex 같은 코딩 에이전트에 붙여 넣으면 설치부터 첫 통화 준비까지 안내를 따라 진행합니다. 폰에서 누를 것과 키 입력은 직접 해야 하고, 실제 전화는 확인을 받은 뒤에만 겁니다.
+터미널에서 스킬을 설치하고(Node.js 22.20 이상),
+
+```bash
+npx skills add Atipico1/phone-agent -g
+```
+
+Claude Code, Codex 같은 코딩 에이전트에게 이렇게 말합니다.
+
+```text
+전화 에이전트 세팅해 줘
+```
+
+에이전트가 저장소를 `~/.local/share/phone-agent`에 받아 세팅합니다. 폰에서 누를 것과 키 입력은 직접 해야 하고, 실제 전화는 확인을 받은 뒤에만 겁니다. 플러그인으로 설치하려면 `npx plugins add Atipico1/phone-agent`를 씁니다.
+
+설치 명령 없이 하려면 아래 한 문장을 에이전트에 붙여 넣어도 됩니다. 설치부터 첫 통화 준비까지 설치부터 첫 통화 준비까지 안내를 따라 진행합니다.
 
 ```text
 https://raw.githubusercontent.com/Atipico1/phone-agent/main/docs/agent-setup.md 를 읽고 그대로 따라 해서 내 안드로이드폰에 AI 전화 에이전트를 세팅해 줘.
@@ -65,6 +79,7 @@ Mac (node src/call.mjs)
 git clone https://github.com/Atipico1/phone-agent
 cd phone-agent
 npm test                      # 전화 발신 없이 실행하는 단위 테스트
+node src/call.mjs doctor      # 도구·폰·API 키 점검과 다음 할 일(전화를 걸지 않음)
 ```
 
 폰의 개발자 옵션에서 **USB 디버깅**을 켜고 Mac에 연결한 뒤 호환성을 확인합니다.
