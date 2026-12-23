@@ -104,7 +104,7 @@ npm test                   # 전화를 걸지 않습니다. 전부 통과해야 
 scripts/build-bridge.sh    # 전화를 걸지 않습니다.
 ```
 
-`build-bridge.sh`는 컴파일용 파일 두 개를 `build/`에 내려받아(처음 한 번, 수십 MB 이상) 폰의 `/data/local/tmp`에 작은 프로그램을 올립니다. 출력에 **`BRIDGE interceptable=true`** 가 있어야 합니다. `false`나 오류면 8번 표를 봅니다.
+`build-bridge.sh`는 컴파일용 파일 두 개를 `build/`에 내려받아(처음 한 번, 약 190MB) 폰의 `/data/local/tmp`에 작은 프로그램을 올립니다. 출력에 **`BRIDGE interceptable=true`** 가 있어야 합니다. `false`나 오류면 8번 표를 봅니다.
 
 ## 5. OpenAI 키 준비
 
