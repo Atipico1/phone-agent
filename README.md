@@ -149,8 +149,10 @@ node src/call.mjs answer \
 ```
 
 - 이미 통화 중이면 받지도 끊지도 않습니다.
+- 상대가 말을 시작하면 AI 소리를 바로 멈추고, 하던 답은 잇지 않습니다. "네" 같은 짧은 맞장구에는 멈췄더라도 이어서 말합니다.
+- 상대가 끊겠다고 분명히 말했거나 더 전할 말이 없다고 할 때만 끊습니다. "됐고", "그만"은 그 이야기를 멈추라는 말로 듣습니다.
 - `--task`를 줘도 약속·일정 확정·결제를 하지 않고, 개인정보를 알려 주지 않고, AI냐고 물으면 AI라고 답하도록 지시합니다.
-- 전화 없는 확인: `scripts/make-clips.sh` 뒤 `node src/call.mjs sim build/clips --answer --clips msg,done`(용건 말하기) 또는 `--clips wrong`(바로 끊기).
+- 전화 없는 확인: `scripts/make-clips.sh` 뒤 `node src/call.mjs sim build/clips --answer --clips msg,done`(용건 말하기) 또는 `--clips wrong`(바로 끊기), `--clips msg,+cut,drop`(끼어들기, 이름 앞 `+`는 AI가 말하는 도중에 재생).
 
 ## ARS 자동 누르기
 

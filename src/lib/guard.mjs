@@ -54,3 +54,19 @@ export const KEEP = /끊지\s*(마|말)/;
 
 // 상대가 작별 인사를 했다. AI 인사가 늦어도 끊는다.
 export const CALLER_FAREWELL = /들어가세요|안녕히\s*(계세요|가세요)|끊을게/;
+
+// 받는 전화에서 AI가 끊어도 되는지. 상대가 끊겠다는 뜻을 분명히 말했을 때만이고,
+// "끊지 마"라고 한 통화에서는 감사·"없어요"로는 부족하고 작별 말이 있어야 한다.
+const FAREWELL = /끊(을게|을께|겠|어\s*요|자|어\s*(줘|주세요|라))|들어가(세요|요)|수고(하세요|하십|해요)|안녕히\s*(계세요|가세요)|(이만|그만|이제)\s*끊/;
+const WRAP_UP = /감사(합니다|해요)|고맙(습니다|다)|고마워|그게\s*다|없(어요|습니다|어)(?![가-힣])/;
+export function createClosing() {
+  let text = '', keep = false;
+  return {
+    heard(delta) {
+      text = (text + delta).slice(-30);
+      // "끊지 마" 앞의 말은 끊자는 뜻으로 다시 세지 않는다.
+      if (KEEP.test(text)) { keep = true; text = ''; }
+    },
+    get allowed() { return FAREWELL.test(text) || (!keep && WRAP_UP.test(text)); },
+  };
+}

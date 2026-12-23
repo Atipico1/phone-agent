@@ -7,6 +7,7 @@ export function createPacer(write, { rate = 24000, leadMs = 60, bufferMs = 120 }
   let queue = Buffer.alloc(0), sent = 0, begin = 0;
   const loud = (b) => rms(b) >= 100;
   const stats = { gaps: 0, gapMs: 0, droppedMs: 0 }; // 말 중간에 끼워 넣은 무음(끊김)과 버린 무음
+  let held = false;
   let wasLoud = false, hole = 0, hush = 0; // hush: 지금까지 이어서 내보낸 무음
   // 소리가 늦게 오면 말 중간이 끊긴다. 바닥난 뒤에는 bufferMs만큼 모이거나 그만큼 기다린 뒤 다시 낸다.
   let primed = false, since = 0; // since: 빈 줄에 다시 소리가 들어온 시각
@@ -18,7 +19,8 @@ export function createPacer(write, { rate = 24000, leadMs = 60, bufferMs = 120 }
       while (hush >= 400 && queue.length > size * 10 && !loud(queue.subarray(0, size))) { queue = queue.subarray(size); stats.droppedMs += 20; }
       primed ||= queue.length >= bufferMs / 20 * size || (queue.length > 0 && Date.now() - since >= bufferMs);
       let chunk = silence;
-      if (primed && queue.length >= size) { chunk = queue.subarray(0, size); queue = queue.subarray(size); }
+      if (held) { /* 상대가 말하는 중. 모아 둔 소리는 그대로 */ }
+      else if (primed && queue.length >= size) { chunk = queue.subarray(0, size); queue = queue.subarray(size); }
       else if (primed) { // 바닥남. 남은 토막은 무음을 채워 내보낸다.
         if (queue.length) { chunk = Buffer.alloc(size); queue.copy(chunk); queue = Buffer.alloc(0); }
         primed = false;
@@ -36,6 +38,7 @@ export function createPacer(write, { rate = 24000, leadMs = 60, bufferMs = 120 }
   return {
     start() { begin ||= Date.now(); },
     push(buf) { begin ||= Date.now(); if (!queue.length) since = Date.now(); queue = Buffer.concat([queue, buf]); },
+    hold(on) { held = on; },
     clear() { queue = Buffer.alloc(0); primed = false; },
     /** 아직 내보내지 않은 말소리가 있는지(조용한 조각은 세지 않는다). */
     get speaking() {

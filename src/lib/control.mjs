@@ -126,3 +126,16 @@ export function createControl({ meter, phone, log = () => {}, onHungUp, now = Da
     stop() { clearTimeout(fallback); },
   };
 }
+
+// 엔진이 control에 보내는 말과 도구 호출을 끝인사 판단(endgate)에도 알린다.
+// closing이 있으면(받는 전화) 상대가 끊겠다고 하기 전의 AI 끝인사와 hang_up은 끊기로 치지 않는다.
+export const gated = (control, gate, closing) => ({
+  tool: (n, a) => {
+    if (n !== 'hang_up') return control.tool(n, a);
+    if (closing && !closing.allowed) return { ok: false, note: '상대가 끊겠다고 하지 않았습니다. 끊지 말고 끝인사 없이 상대의 말을 들으세요' };
+    gate?.bye();
+    return control.tool(n, a);
+  },
+  said: (t) => { if (closing && !closing.allowed) return; gate?.said(t); control.said(t); },
+  heard: (t) => { if (closing) closing.heard(t); gate?.heard(t); control.heard(t); },
+});

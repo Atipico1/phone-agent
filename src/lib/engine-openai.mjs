@@ -19,7 +19,7 @@ const arsBackend = (goal) => `당신은 ARS에 전화한 음성 AI의 도구 실
 상담원 연결 번호는 누르지 않습니다. 목적한 정보를 다 들었거나 사람이 받았거나 개인정보를 요구하면 hang_up을 부릅니다. 도구가 거절하면 같은 입력을 되풀이하지 않습니다.
 답은 한국어 한 문장입니다.`;
 
-export function openSession({ instructions, first, voice = 'noeul', task, ars, control, record, log = () => {}, onStarted = () => {}, onAudio, onClosed = () => {}, onUsage }) {
+export function openSession({ instructions, first, voice = 'noeul', eagerness = 'high', task, ars, control, record, log = () => {}, onStarted = () => {}, onAudio, onClosed = () => {}, onUsage }) {
   const ws = new WebSocket('wss://api.openai.com/v1/live/sessions', {
     headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
   });
@@ -31,7 +31,7 @@ export function openSession({ instructions, first, voice = 'noeul', task, ars, c
     session: {
       model: 'gpt-live-1.2',
       instructions: instructions ?? liveInstructions({ task }),
-      speech_eagerness: 'high',
+      speech_eagerness: eagerness,
       audio: { format: { type: 'audio/pcm', rate: RATE }, output: { voice } },
       delegation: { type: 'responses', responses: { model: 'gpt-6-luna', instructions: ars ? arsBackend(ars) : BACKEND, tools: ars ? ARS_TOOLS : TOOLS, tool_choice: 'auto', parallel_tool_calls: false, reasoning: { effort: 'low' } } },
     },
@@ -76,6 +76,8 @@ export function openSession({ instructions, first, voice = 'noeul', task, ars, c
   return {
     audio: (buf) => started && send({ type: 'session.input_audio.append', audio: buf.toString('base64') }),
     greet: () => send({ type: 'session.instructions.append', content: first ? `지금 이 말만 하세요: ${first}` : '지금 바로 용건 첫 문장을 말하세요.', delegation_id: null }),
+    // 끼어들기 때문에 못 낸 답이 있으면 다시 말하게 한다.
+    nudge: () => send({ type: 'session.instructions.append', content: '방금 한 말은 상대에게 들리지 않았습니다. 상대의 마지막 말에 한 문장으로 답하세요.', delegation_id: null }),
     get ready() { return started; },
     close: () => {
       if (ws.readyState !== 1) { ws.close(); return closed; }

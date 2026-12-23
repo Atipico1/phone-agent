@@ -13,8 +13,9 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { Meter } from './lib/meter.mjs';
-import { createControl } from './lib/control.mjs';
-import { VOICEMAIL } from './lib/guard.mjs';
+import { createControl, gated } from './lib/control.mjs';
+import { VOICEMAIL, createClosing } from './lib/guard.mjs';
+import { createBarge } from './lib/barge.mjs';
 import { tone, KEYCODE, createDtmfSwitch } from './lib/dtmf.mjs';
 import { createRecord, summarize } from './lib/record.mjs';
 import { createPacer, apologyGate } from './lib/pacer.mjs';
@@ -47,7 +48,7 @@ const ARS_NUMBERS = ['131', '02131']; // 기상청 기상콜센터(지역번호�
 if (ARS) Object.assign(talk, { ars: ARS, instructions: arsLive(ARS), first: undefined });
 // 받기: 허용 번호(선택)는 환경변수로만 받는다(옵션·코드·로그에 남기지 않는다).
 const ANSWERING = mode === 'answer' || flag('answer');
-if (ANSWERING) Object.assign(talk, { instructions: answerLive(option('owner'), option('task')), first: answerFirst(option('owner')) });
+if (ANSWERING) Object.assign(talk, { instructions: answerLive(option('owner'), option('task')), first: answerFirst(option('owner')), eagerness: 'medium' });
 const recording = flag('record');
 const MAX_CALL_MS = Math.min(Number(option('max') ?? 180), 180) * 1000;
 const DEX = '/data/local/tmp/phone-agent-bridge.dex';
@@ -57,22 +58,17 @@ const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padS
 const target = process.env.PHONE_SERIAL ? ['-s', process.env.PHONE_SERIAL] : [];
 const adb = (...a) => execFileSync('adb', [...target, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-// 엔진이 control에 보내는 말과 도구 호출을 끝인사 판단(endgate)에도 알린다.
-const gated = (control, gate) => ({
-  tool: (n, a) => { if (n === 'hang_up') gate?.bye(); return control.tool(n, a); },
-  said: (t) => { gate?.said(t); control.said(t); },
-  heard: (t) => { gate?.heard(t); control.heard(t); },
-});
-
 // ---- 전화 없이: 음성 파일을 차례로 들려준다. AI가 말을 마치면 다음 것.
 async function sim(dir) {
   const meter = new Meter(log);
   const record = createRecord({ last4: 'sim0', engine: ENGINE, enabled: recording, incoming: ANSWERING });
   const names = (option('clips') ?? 'q1,bye').split(',');
-  const clips = names.map((n) => readFileSync(`${dir}/${n}.pcm`));
+  // 이름 앞에 +를 붙인 클립은 AI가 말하는 도중에 끼어든다.
+  const clips = names.map((n) => readFileSync(`${dir}/${n.replace('+', '')}.pcm`));
   let queue = null, pos = 0, step = 0, aiSince = 0, quietSince = 0, ended = 0, over = false, timer;
   const pressed = [];
   let session;
+  const closing = ANSWERING && createClosing();
   const endGate = createEndGate({ log, playing: () => pacer.speaking, hang: () => { log('끊음(가짜)'); done(); } });
   const pacer = createPacer((b) => meter.ai(endGate.out(b)));
   const control = createControl({
@@ -80,6 +76,8 @@ async function sim(dir) {
     onHungUp: () => done(),
     phone: { hangup() {}, active: () => false, press: async (k) => { pressed.push(k); log('누름(가짜)', k); } },
   });
+  // 끼어들면 바로 멈추기는 받는 전화에서만(openai).
+  const barge = ANSWERING && ENGINE === 'openai' && createBarge({ pacer, log, nudge: () => session.nudge() });
   async function done() {
     if (over) return;
     over = true;
@@ -95,8 +93,8 @@ async function sim(dir) {
     process.exit(0);
   }
   session = engine.openSession({
-    control: gated(control, endGate), record, log, ...talk, task: option('task'),
-    onAudio: (b) => pacer.push(b),
+    control: gated(control, endGate, closing), record, log, ...talk, task: option('task'),
+    onAudio: (b) => (barge || pacer).push(b),
     onInterrupt: () => pacer.clear(),
     onClosed: () => done(),
   });
@@ -118,12 +116,15 @@ async function sim(dir) {
         if (pos >= queue.length) { queue = null; ended = Date.now(); }
       }
       meter.caller(chunk);
+      if (barge) barge.caller(chunk);
       session.audio(chunk);
       sent++;
     }
     const now = Date.now();
     if (meter.aiTalking || pacer.speaking) { aiSince ||= now; quietSince = 0; } else { quietSince ||= now; }
-    const due = aiSince && quietSince && now - quietSince > 1200;
+    const due = names[step]?.startsWith('+')
+      ? aiSince && meter.aiTalking && now - aiSince > 1200
+      : aiSince && quietSince && now - quietSince > 1200 && now - ended > 1200;
     if (!queue && step < clips.length && !control.ending && (due || now - (ended || begin) > 12000)) {
       log('재생', names[step]);
       queue = clips[step++]; pos = 0; aiSince = 0;
@@ -157,7 +158,8 @@ async function call(number) {
 
   const meter = new Meter(log);
   const record = createRecord({ last4: ARS ? number : number?.slice(-4), engine: ENGINE, enabled: recording, incoming: ANSWERING });
-  let bridge, session, control, pacer, endGate, done = false, weHungUp = false;
+  let bridge, session, control, pacer, endGate, barge, done = false, weHungUp = false;
+  const closing = ANSWERING && createClosing();
   // 자동 끊기 표시 파일은 통화마다 따로 둔다(하나를 같이 쓰면 앞 통화의 타이머가 다음 통화를 끊는다).
   const guard = `/data/local/tmp/phone-agent-guard.${Date.now()}`;
   // 받는 통화는 통화 중일 때만 끊는다(울리고 있는 다른 전화를 거절하지 않게).
@@ -232,17 +234,18 @@ async function call(number) {
     },
   });
   if (!ARS) endGate = createEndGate({ log, playing: () => pacer?.speaking ?? false, hang: () => { weHungUp = true; hangup(); finish('AI가 끊음'); } });
+  if (ANSWERING) barge = createBarge({ pacer, log: (m) => { log(m); record.event(m); }, nudge: () => session?.nudge() });
   const gate = ARS && apologyGate((x) => { if (bridge) pacer.push(x); });
   // 벨이 울릴 때 AI 연결을 미리 열어 두어 받자마자 말할 수 있게 한다.
   const open = () => {
     session ??= engine.openSession({
       task: option('task'), record, log, ...talk,
       control: {
-        tool: (n, a) => gated(control, endGate).tool(n, a), said: (t) => { if (gate) gate.said(t); gated(control, endGate).said(t); },
+        tool: (n, a) => gated(control, endGate, closing).tool(n, a), said: (t) => { if (gate) gate.said(t); gated(control, endGate, closing).said(t); },
         // 받는 전화에서는 "메시지 남겨 줘" 같은 말이 용건이라 음성사서함으로 보지 않는다.
-        heard: (t) => { if (!ARS && !ANSWERING && VOICEMAIL.test(t)) return finish('음성사서함·안내 방송'); buttons.heard(t); gated(control, endGate).heard(t); },
+        heard: (t) => { if (!ARS && !ANSWERING && VOICEMAIL.test(t)) return finish('음성사서함·안내 방송'); buttons.heard(t); gated(control, endGate, closing).heard(t); },
       },
-      onAudio: (x) => { if (gate) gate.audio(x); else if (bridge) pacer.push(x); },
+      onAudio: (x) => { if (gate) gate.audio(x); else if (bridge) (barge ?? pacer).push(x); },
       onInterrupt: () => pacer.clear(),
       onClosed: () => finish('AI 세션 끝'),
     });
@@ -305,6 +308,7 @@ async function call(number) {
       const chunk = pending.subarray(0, CHUNK);
       pending = pending.subarray(CHUNK);
       meter.caller(chunk);
+      barge?.caller(chunk);
       session?.audio(chunk);
     }
   });
