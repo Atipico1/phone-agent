@@ -120,6 +120,32 @@ node src/eleven-setup.mjs \
 node src/call.mjs call 010XXXXXXXX --engine eleven --wait-hello
 ```
 
+## 전화 받기 (시험판, 실통화 미확인)
+
+정해 둔 번호 하나에서 온 전화만 AI가 받아 용건을 듣고 끊습니다. 명령을 켜 둔 동안에만 기다리며, 한 통을 받으면 끝납니다. 끄면(Ctrl-C) 아무 전화도 받지 않습니다. 상시 실행 기능은 없습니다.
+
+```bash
+export OPENAI_API_KEY=<키>
+ANSWER_NUMBER=010XXXXXXXX node src/call.mjs answer --owner "민수" --record
+```
+
+| 옵션 | 설명 |
+| --- | --- |
+| `ANSWER_NUMBER` (환경변수) | 받을 번호 하나. 발신 번호가 정확히 같을 때만 받습니다(`+82 10`은 `010`으로 봅니다) |
+| `--owner 이름` | 첫마디가 "네, 민수 님의 AI 비서입니다. 무슨 일로 전화 주셨어요?"가 됩니다. 없으면 이름 없이 말합니다 |
+| `--task "지시"` | 말투, 무엇을 물을지, 무엇을 안내할지를 적습니다. 없으면 용건을 듣고 전해 드리겠다고 합니다 |
+| `--record` | 통화 텍스트와 요약(누가 / 용건 / 할 일)을 저장합니다. 파일 이름에 번호를 남기지 않습니다 |
+
+```bash
+ANSWER_NUMBER=010XXXXXXXX node src/call.mjs answer \
+  --task "택배 기사면 문 앞에 두어 달라고 하고, 그 밖에는 이름과 용건을 물어봅니다."
+```
+
+- 코드가 지키는 것: 허용 번호가 비었거나, 발신 번호를 못 읽거나, 다른 번호거나, 이미 통화 중이면 받지도 끊지도 않습니다. 통화는 최대 180초이고 Mac이 멈춰도 폰의 타이머가 끊습니다.
+- `--task`를 줘도 약속·일정 확정·결제를 하지 않고, 개인정보를 알려 주지 않고, AI냐고 물으면 AI라고 답하도록 지시합니다(모델에 대한 지시이며 코드로 막는 것은 아닙니다).
+- 통화가 끝난 뒤 할 일(알림, 문자 등)은 넣지 않았습니다. `--record` 파일을 읽어 원하는 방식으로 이어 붙이면 됩니다.
+- 전화 없는 확인: `scripts/make-clips.sh` 뒤 `node src/call.mjs sim build/clips --answer --clips msg,done`(용건 말하기) 또는 `--clips wrong`(바로 끊기).
+
 ## ARS 자동 누르기
 
 `--ars "알아올 것"`을 주면 AI가 자동 안내를 듣고 필요한 번호를 DTMF로 눌러 정보를 확인한 뒤 통화를 종료합니다. 허용 번호는 기상청 기상콜센터(`131`, `02131`)이며 `--engine openai`로 동작합니다.
@@ -146,7 +172,7 @@ node src/sim-ars.mjs build/ars   # 전화 발신 없이 가짜 ARS 6종 시나�
 
 - **확인 기기:** 갤럭시 S21(SM-G991N, Android 15, SKT) 기준 동작 확인.
 - **ARS 범위:** 허용·실통화 확인 대상은 기상청 ARS(`131`, `02131`, 송신음 방식)이며, 키 입력(`key`) 자동 전환은 모의 ARS로 검증.
-- **발신 전용:** 전화 받기(수신)는 지원하지 않습니다.
+- **받기는 시험판:** 정한 번호 하나만 받으며, 실제 폰의 실통화로는 아직 확인하지 않았습니다.
 - **언어:** 시스템 지시문은 한국어만 포함되어 있습니다.
 - **종료 로그:** 세션 종료 시 `AI 연결 오류` 1줄이 출력될 수 있으나 통화 결과에는 영향이 없습니다.
 
@@ -178,4 +204,4 @@ Place outbound AI phone calls and navigate IVR menus using a spare Android phone
 
 - **Verified setup:** Galaxy S21 (SM-G991N, Android 15, SKT in Korea); macOS host with Node.js 22+, `adb`, JDK 17+, and `ffmpeg`.
 - **Safety guards:** Single number per run (`010` or KMA weather IVR `131`/`02131`), KST 09:00–21:00 calling window (excluding KMA IVR), 180s hard cap with on-device fallback hangup timer, voicemail detection, and keypad blocks for sensitive/commitment prompts.
-- **Limitations:** Outbound only (no inbound call handling), Korean prompts only, live IVR navigation verified on KMA `02-131` (DTMF tone) with `tone`→`key` fallback verified via simulated IVR (`src/sim-ars.mjs`). MIT licensed.
+- **Limitations:** Inbound answering is experimental (one allow-listed number, not yet verified on a live call), Korean prompts only, live IVR navigation verified on KMA `02-131` (DTMF tone) with `tone`→`key` fallback verified via simulated IVR (`src/sim-ars.mjs`). MIT licensed.
