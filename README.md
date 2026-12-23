@@ -2,6 +2,16 @@
 
 안 쓰는 안드로이드 폰에 유심을 꽂고 Mac에 USB(`adb`)로 연결해, 루팅과 앱 설치 없이 AI가 대신 전화를 걸고 대화하며 ARS 버튼까지 누르는 전화 에이전트입니다. 상세 가이드는 [블로그 글](https://seongil.me/posts/android-phone-ai-call/)에 정리되어 있습니다.
 
+## 에이전트에게 맡기기
+
+아래 한 문장을 Claude Code, Codex 같은 코딩 에이전트에 붙여 넣으면 설치부터 첫 통화 준비까지 안내를 따라 진행합니다. 폰에서 누를 것과 키 입력은 직접 해야 하고, 실제 전화는 확인을 받은 뒤에만 겁니다.
+
+```text
+https://raw.githubusercontent.com/Atipico1/spare-phone-agent/main/docs/agent-setup.md 를 읽고 그대로 따라 해서 내 안드로이드폰에 AI 전화 에이전트를 세팅해 줘.
+```
+
+직접 설치하려면 아래 [설치](#설치)를 따르세요. 운영체제별 명령과 문제 해결은 [설치 안내 문서](docs/agent-setup.md)에 있습니다.
+
 ```text
 실시간 음성 모델 (OpenAI gpt-live-1.2 / ElevenLabs)
    ▲
@@ -23,9 +33,9 @@ Mac (node src/call.mjs)
 ## 준비물
 
 - Android 13 이상 안드로이드 폰과 통화 가능한 유심
-- macOS(Mac)와 데이터 전송용 USB 케이블 (`make-clips.sh`의 `say` 기준)
-- Node.js 22 이상, `adb`, JDK 17 이상, `ffmpeg`
-- OpenAI API 키 (ElevenLabs 엔진 사용 시 `ELEVENLABS_API_KEY` 추가)
+- macOS 또는 Linux 컴퓨터와 데이터 전송용 USB 케이블 (Windows는 미확인)
+- Node.js 22 이상, `adb`, JDK 17 이상, `curl` (macOS의 `say`로 모의 음성을 만들 때는 `ffmpeg`)
+- OpenAI API 키와 API 결제 크레딧 (ChatGPT 구독과 별개. ElevenLabs 엔진 사용 시 `ELEVENLABS_API_KEY` 추가)
 
 ## 확인된 기기
 
@@ -33,6 +43,14 @@ Mac (node src/call.mjs)
 | --- | --- | --- |
 | 갤럭시 S21 (SM-G991N), Android 15 | SKT | **동작** (발신, 수신음 추출, AI 음성 주입) |
 | iPlay 태블릿, Android 13 | KT | 권한 확인 통과, 통신사 발신 차단 (`OPERATOR_DETERMINED_BARRING`) |
+
+## 확인한 환경
+
+| 컴퓨터 | 설치·테스트·빌드 | 폰 연결·브릿지 확인 | 모의 대화 | 실제 통화 |
+| --- | --- | --- | --- | --- |
+| macOS (Apple silicon) | 테스트·빌드 확인 (도구는 이미 설치돼 있었음) | 확인 (갤럭시 S21) | 확인 | 확인 (갤럭시 S21) |
+| Linux (Ubuntu 24.04 컨테이너, arm64) | 확인 | 미확인 | LINUXSIM | 미확인 |
+| Windows | 미확인 | 미확인 | 미확인 | 미확인 |
 
 ## 비용
 
@@ -63,7 +81,7 @@ export OPENAI_API_KEY=<키>
 ## 전화 없이 모의 대화
 
 ```bash
-scripts/make-clips.sh                  # macOS say + ffmpeg로 가짜 상대 음성 생성
+scripts/make-clips.sh                  # 가짜 상대 음성 생성 (macOS는 say, 그 밖은 OpenAI 음성 합성)
 node src/call.mjs sim build/clips      # 전화 발신 없이 30초 안팎 모의 대화(OpenAI 소액 과금)
 ```
 
@@ -115,50 +133,6 @@ node src/sim-ars.mjs build/ars   # 전화 발신 없이 가짜 ARS 6종 시나�
 
 - **자동 전환 (`--dtmf auto`, ARS 기본값):** 먼저 24kHz 송신 오디오에 DTMF 듀얼 톤을 합성해 보내고(`tone`), 같은 안내가 반복되면 안드로이드 키 입력(`key`, `input keyevent`)으로 자동 전환해 다시 누릅니다. `99`, `02#`처럼 1~4자리 연속 입력을 지원합니다.
 - **확인 결과:** 기상청 ARS(`02-131`) 실통화에서 AI가 송신음으로 `1`을 두 번 눌러 서울 단기예보에 진입해 내일 날씨(하늘 상태, 최저·최고 기온)를 확인하고 2분 16초 만에 종료했습니다(2026-12-21 23시 발표 서울 중구 동네예보와 일치).
-
-## 에이전트에 바로 붙여 넣는 지시문
-
-Claude Code, Codex, Gemini CLI 같은 코딩 에이전트에 그대로 붙여 넣어 초기 세팅과 발신을 진행할 수 있습니다.
-
-### 초기 세팅 + 모의 대화 검증용
-
-```text
-https://github.com/Atipico1/spare-phone-agent 레포를 현재 작업 폴더에
-클론하고, USB로 연결된 내 안드로이드 폰에 AI 전화 에이전트를 세팅해 줘.
-
-순서:
-1. node(22+), adb, java(17+), ffmpeg 설치 여부와 버전을 확인한다.
-2. `adb devices`로 연결된 기기를 확인한다. 기기가 여러 대면 목록을 보여 주고
-   어떤 시리얼을 PHONE_SERIAL로 쓸지 물어본다.
-3. `npm test`와 `scripts/build-bridge.sh`를 실행해 테스트 통과 여부와
-   `BRIDGE interceptable=true` 출력을 확인한다.
-4. OPENAI_API_KEY가 환경변수에 있으면 `scripts/make-clips.sh`와
-   `node src/call.mjs sim build/clips`로 전화 없는 모의 대화까지 검증한다.
-   키가 없으면 키 설정 방법만 안내하고 멈춘다.
-
-규칙:
-- 실제 전화 발신(`call` 명령)은 내 명시적 확인 전까지 절대 실행하지 마.
-- API 키 값은 로그나 출력에 찍지 마.
-- 마지막에 준비 완료 상태와 바로 실행할 수 있는 본인 번호 테스트 명령 1줄을 알려 줘.
-```
-
-### 실제 통화·ARS 조회 실행용
-
-```text
-이미 세팅된 spare-phone-agent 폴더에서 아래 용건으로 전화를 걸어 줘.
-
-- 대상 번호: 010XXXXXXXX (또는 기상청 ARS: 02131)
-- 모드: 일반 통화 / ARS 조회
-- 용건: [여기에 상대 이름과 질문 또는 ARS에서 알아올 내용 입력]
-- 기록 저장: --record 사용
-
-규칙:
-1. 발신 전에 실행할 전체 명령어와 대상 번호·용건을 한 줄로 보여 주고
-   내 승인을 받은 뒤에만 실행해.
-2. 일반 통화에는 `--wait-hello`를 기본으로 붙이고,
-   ARS 조회에는 `--ars "..."`와 `--record`를 붙여.
-3. 통화가 끝나면 저장된 기록 파일의 3줄 요약과 통화 종료 사유만 보고해.
-```
 
 ## 안전장치
 
