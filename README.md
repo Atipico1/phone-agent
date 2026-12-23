@@ -1,4 +1,4 @@
-# spare-phone-agent
+# phone-agent
 
 안 쓰는 안드로이드 폰에 유심을 꽂고 Mac에 USB(`adb`)로 연결해, 루팅과 앱 설치 없이 AI가 대신 전화를 걸고 대화하며 ARS 버튼까지 누르는 전화 에이전트입니다. 상세 가이드는 [블로그 글](https://seongil.me/posts/android-phone-ai-call/)에 정리되어 있습니다.
 
@@ -7,7 +7,7 @@
 아래 한 문장을 Claude Code, Codex 같은 코딩 에이전트에 붙여 넣으면 설치부터 첫 통화 준비까지 안내를 따라 진행합니다. 폰에서 누를 것과 키 입력은 직접 해야 하고, 실제 전화는 확인을 받은 뒤에만 겁니다.
 
 ```text
-https://raw.githubusercontent.com/Atipico1/spare-phone-agent/main/docs/agent-setup.md 를 읽고 그대로 따라 해서 내 안드로이드폰에 AI 전화 에이전트를 세팅해 줘.
+https://raw.githubusercontent.com/Atipico1/phone-agent/main/docs/agent-setup.md 를 읽고 그대로 따라 해서 내 안드로이드폰에 AI 전화 에이전트를 세팅해 줘.
 ```
 
 직접 설치하려면 아래 [설치](#설치)를 따르세요. 운영체제별 명령과 문제 해결은 [설치 안내 문서](docs/agent-setup.md)에 있습니다.
@@ -62,8 +62,8 @@ Mac (node src/call.mjs)
 외부 npm 런타임 의존성이 없으므로 `npm install`은 필요 없습니다.
 
 ```bash
-git clone https://github.com/Atipico1/spare-phone-agent
-cd spare-phone-agent
+git clone https://github.com/Atipico1/phone-agent
+cd phone-agent
 npm test                      # 전화 발신 없이 실행하는 단위 테스트
 ```
 
@@ -76,7 +76,7 @@ scripts/build-bridge.sh       # 출력에 BRIDGE interceptable=true 확인
 export OPENAI_API_KEY=<키>
 ```
 
-`scripts/build-bridge.sh`는 Maven 저장소에서 컴파일용 `android-all.jar`와 `r8.jar`를 `build/`에 내려받아 `classes.dex`를 빌드하고 폰의 `/data/local/tmp/spare-phone-bridge.dex`로 올립니다. 필요한 환경변수 목록은 `.env.example`에 있으며, 코드가 `.env`를 자동으로 읽지 않으므로 셸에서 직접 `export` 합니다.
+`scripts/build-bridge.sh`는 Maven 저장소에서 컴파일용 `android-all.jar`와 `r8.jar`를 `build/`에 내려받아 `classes.dex`를 빌드하고 폰의 `/data/local/tmp/phone-agent-bridge.dex`로 올립니다. 필요한 환경변수 목록은 `.env.example`에 있으며, 코드가 `.env`를 자동으로 읽지 않으므로 셸에서 직접 `export` 합니다.
 
 ## 전화 없이 모의 대화
 
@@ -105,7 +105,7 @@ node src/call.mjs call 010XXXXXXXX \
 | `--voice 이름` | `gpt-live-1.2` 목소리 지정 (기본 `noeul`) |
 | `--max 초` | 최대 통화 시간 (기본 및 상한 `180`초) |
 | `--ring 초` | 벨 대기 시간 (기본 `45`초) |
-| `--record` | 통화 텍스트와 3줄 요약을 `~/.local/state/spare-phone-agent/calls/`에 저장합니다 |
+| `--record` | 통화 텍스트와 3줄 요약을 `~/.local/state/phone-agent/calls/`에 저장합니다 |
 | `--dtmf key\|tone\|both\|auto` | 통화 중 키패드 입력 방식을 지정합니다 |
 | `--ars "목적"` | ARS 자동 탐색 모드를 켭니다 |
 

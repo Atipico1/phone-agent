@@ -48,7 +48,7 @@ const ANSWERING = mode === 'answer' || flag('answer');
 if (ANSWERING) Object.assign(talk, { instructions: answerLive(option('owner'), option('task')), first: answerFirst(option('owner')) });
 const recording = flag('record');
 const MAX_CALL_MS = Math.min(Number(option('max') ?? 180), 180) * 1000;
-const DEX = '/data/local/tmp/spare-phone-bridge.dex';
+const DEX = '/data/local/tmp/phone-agent-bridge.dex';
 
 let t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s]`, ...a);
@@ -157,7 +157,7 @@ async function call(number) {
   const record = createRecord({ last4: ARS ? number : number.slice(-4), engine: ENGINE, enabled: recording, incoming: ANSWERING });
   let bridge, session, control, pacer, endGate, done = false, weHungUp = false;
   // 자동 끊기 표시 파일은 통화마다 따로 둔다(하나를 같이 쓰면 앞 통화의 타이머가 다음 통화를 끊는다).
-  const guard = `/data/local/tmp/spare-phone-guard.${Date.now()}`;
+  const guard = `/data/local/tmp/phone-agent-guard.${Date.now()}`;
   // 받는 통화는 통화 중일 때만 끊는다(울리고 있는 다른 전화를 거절하지 않게).
   const endCall = ANSWERING ? HANGUP_CMD : 'input keyevent KEYCODE_ENDCALL';
   const hangup = () => adb('shell', endCall);

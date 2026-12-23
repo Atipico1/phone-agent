@@ -34,7 +34,7 @@ const errand = option('errand') && { who: option('errand'), question: option('qu
 const realtime = option('realtime', 'eleven_realtime_v1_max');
 const voice = option('voice', state.voice);
 const config = {
-  name: 'spare-phone-agent',
+  name: 'phone-agent',
   conversation_config: {
     agent: { language: 'ko', first_message: option('first', errand ? errandFirst(errand.who) : firstLine()), prompt: { prompt: errand ? errandPrompt(errand) : option('prompt-file') ? readFileSync(option('prompt-file'), 'utf8') : agentPrompt({ task: option('task') }), llm: option('llm', 'gemini-3.5-flash-lite'), temperature: 0.3, tool_ids: state.toolIds } },
     tts: { model_id: option('tts', 'eleven_v4_turbo'), voice_id: voice, agent_output_audio_format: 'pcm_24000', stability: Number(option('stability', 0.35)), similarity_boost: 0.7 },

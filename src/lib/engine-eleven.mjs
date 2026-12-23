@@ -1,10 +1,10 @@
 // ElevenLabs 에이전트 연결(받아쓰기 → LLM → 음성을 이어 붙인 방식). 끊기·버튼은 client tool.
-// 에이전트는 src/eleven-setup.mjs가 만들고 id를 ~/.local/state/spare-phone-agent/eleven.json에 둔다.
+// 에이전트는 src/eleven-setup.mjs가 만들고 id를 ~/.local/state/phone-agent/eleven.json에 둔다.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const STATE = process.env.ELEVEN_STATE || join(homedir(), '.local/state/spare-phone-agent/eleven.json');
+export const STATE = process.env.ELEVEN_STATE || join(homedir(), '.local/state/phone-agent/eleven.json');
 
 export function openSession({ control, record, log = () => {}, onStarted = () => {}, onAudio, onInterrupt = () => {}, onClosed = () => {} }) {
   const { agentId } = JSON.parse(readFileSync(STATE, 'utf8'));

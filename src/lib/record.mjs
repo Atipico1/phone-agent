@@ -1,9 +1,9 @@
-// 통화 기록(글만, 소리는 저장하지 않는다). 저장소 밖 ~/.local/state/spare-phone-agent/calls, 본인만 읽기(700/600).
+// 통화 기록(글만, 소리는 저장하지 않는다). 저장소 밖 ~/.local/state/phone-agent/calls, 본인만 읽기(700/600).
 import { mkdirSync, writeFileSync, chmodSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const DIR = join(homedir(), '.local/state/spare-phone-agent/calls');
+export const DIR = join(homedir(), '.local/state/phone-agent/calls');
 
 /** 카드번호·주민번호·전화번호처럼 긴 숫자를 가린다(자릿수 6 이상, 한글로 읽은 것 포함). */
 export function mask(text) {

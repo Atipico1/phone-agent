@@ -1,6 +1,6 @@
 # 코딩 에이전트용 설치 안내
 
-이 문서는 코딩 에이전트(Claude Code, Codex, Gemini CLI 등)가 읽고 그대로 실행하는 문서입니다. 사용자의 컴퓨터에 USB로 연결한 안드로이드 폰에 [spare-phone-agent](https://github.com/Atipico1/spare-phone-agent)(폰의 유심으로 AI가 전화를 거는 도구)를 세팅하고, 첫 통화 준비까지 갑니다.
+이 문서는 코딩 에이전트(Claude Code, Codex, Gemini CLI 등)가 읽고 그대로 실행하는 문서입니다. 사용자의 컴퓨터에 USB로 연결한 안드로이드 폰에 [phone-agent](https://github.com/Atipico1/phone-agent)(폰의 유심으로 AI가 전화를 거는 도구)를 세팅하고, 첫 통화 준비까지 갑니다.
 
 웹 페이지를 요약해 주는 도구로 이 문서를 읽었다면 원문이 빠졌을 수 있습니다. `curl -fsSL <이 문서의 주소>`로 다시 읽거나, 4단계에서 클론한 뒤 `docs/agent-setup.md`를 읽으세요.
 
@@ -98,8 +98,8 @@ adb shell getprop ro.build.version.release         # 13 이상
 ## 4. 클론, 테스트, 브릿지 빌드
 
 ```bash
-git clone https://github.com/Atipico1/spare-phone-agent
-cd spare-phone-agent
+git clone https://github.com/Atipico1/phone-agent
+cd phone-agent
 npm test                   # 전화를 걸지 않습니다. 전부 통과해야 합니다. npm install은 필요 없습니다.
 scripts/build-bridge.sh    # 전화를 걸지 않습니다.
 ```
@@ -112,19 +112,19 @@ scripts/build-bridge.sh    # 전화를 걸지 않습니다.
 
 ```bash
 [ -n "${OPENAI_API_KEY:-}" ] && echo "키 있음" || echo "키 없음"
-[ -f ~/.config/spare-phone-agent/env ] && echo "키 파일 있음"
+[ -f ~/.config/phone-agent/env ] && echo "키 파일 있음"
 ```
 
 없으면 사용자에게 **자기 터미널에서** 아래를 직접 실행해 달라고 합니다. 입력한 키는 화면에 보이지 않고 본인만 읽는 파일에 저장됩니다.
 
 ```bash
-mkdir -p ~/.config/spare-phone-agent && printf '키 붙여 넣고 Enter: ' && read -r -s K && (umask 077; printf 'OPENAI_API_KEY=%s\n' "$K" > ~/.config/spare-phone-agent/env) && unset K && echo 저장함
+mkdir -p ~/.config/phone-agent && printf '키 붙여 넣고 Enter: ' && read -r -s K && (umask 077; printf 'OPENAI_API_KEY=%s\n' "$K" > ~/.config/phone-agent/env) && unset K && echo 저장함
 ```
 
 에이전트는 키가 필요한 명령 앞에서만 불러옵니다. 파일 내용은 읽어 보지 않습니다.
 
 ```bash
-set -a; . ~/.config/spare-phone-agent/env; set +a
+set -a; . ~/.config/phone-agent/env; set +a
 ```
 
 ## 6. 모의 대화 (전화 없음, 소액 과금)
@@ -152,7 +152,7 @@ node src/call.mjs call 010XXXXXXXX --task "설치가 잘됐는지 보는 시험 
 
 4. 끝나면 사용자에게 잘 들렸는지 묻고, 출력의 `종료:` 줄을 알려 줍니다.
 
-통화 내용을 글로 남기려면 `--record`를 붙입니다(`~/.local/state/spare-phone-agent/calls/`). 개인정보가 담길 수 있으니 사용자가 원할 때만 씁니다.
+통화 내용을 글로 남기려면 `--record`를 붙입니다(`~/.local/state/phone-agent/calls/`). 개인정보가 담길 수 있으니 사용자가 원할 때만 씁니다.
 
 ## 8. 증상별 해결
 
@@ -196,19 +196,19 @@ printf 'Authorization: Bearer %s\n' "$OPENAI_API_KEY" | curl -s -o /dev/null -w 
 
 사용자에게 "다음에 한마디로 전화를 걸 수 있게 저장해 둘까요?"라고 묻고, 원하면 지금 쓰는 도구에 맞게 만듭니다.
 
-- **Claude Code:** `~/.claude/skills/spare-phone/SKILL.md`
-- **Codex:** `~/.codex/skills/spare-phone/SKILL.md`
+- **Claude Code:** `~/.claude/skills/phone-agent/SKILL.md`
+- **Codex:** `~/.codex/skills/phone-agent/SKILL.md`
 - **그 밖:** 그 도구가 읽는 전역 규칙 파일(`AGENTS.md`, `GEMINI.md` 등)에 같은 내용을 덧붙입니다. 있는 파일은 덮어쓰지 않습니다.
 
 ```markdown
 ---
-name: spare-phone
-description: 안드로이드폰 유심으로 AI 전화를 거는 spare-phone-agent 사용법. "전화 걸어 줘", "전화로 물어봐" 요청에 쓴다.
+name: phone-agent
+description: 안드로이드폰 유심으로 AI 전화를 거는 phone-agent 사용법. "전화 걸어 줘", "전화로 물어봐" 요청에 쓴다.
 ---
 
 - 저장소: <클론한 폴더의 절대경로>. 사용법은 그 안의 docs/agent-setup.md.
 - 걸기 전에 번호와 용건을 사용자에게 보여 주고 확인을 받는다.
-- API 키는 ~/.config/spare-phone-agent/env 에서 `set -a; . <파일>; set +a`로만 불러온다. 출력하지 않는다.
+- API 키는 ~/.config/phone-agent/env 에서 `set -a; . <파일>; set +a`로만 불러온다. 출력하지 않는다.
 - 안전장치 코드는 바꾸지 않는다.
 ```
 
